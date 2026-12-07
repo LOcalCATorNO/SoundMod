@@ -52,3 +52,5 @@ Pages configuration: Settings → Pages → Deploy from a branch → main → / 
 
 ## 0.17 — SoundMod Studio / Audio Lab
 Cloud UI обновляется через F5 на SoundCloud. Для новых команд библиотеки и настоящего EQ нужен Bridge 0.17; включение захвата — кнопка Audio Lab в popup расширения. Спектр и звук обрабатываются на ПК, без отправки аудио. Визуализация не подменяет отсутствующий сигнал синтетическим. Плейлисты и очередь читаются только из доступных элементов текущей страницы, а поиск каталога использует штатный SoundCloud. Облачный ИИ без серверных ключей не подключён.
+
+0.17.1: duration-aware lyric prefetch, real cover pulse, local reverb and supported media-element speed controls. Reverb and speed require the updated Bridge.

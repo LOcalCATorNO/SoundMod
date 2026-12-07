@@ -64,7 +64,7 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
     const {smCapture}=await chrome.storage.session.get('smCapture');
     if(smCapture!==target.id)return {ok:false,error:'Включи Audio Lab через значок расширения.'};
     const payload={target:'sm-offscreen',type:m.value.type==='sm-lab-eq'?'eq':'lab-status'};
-    if(payload.type==='eq'){const gains=m.value.gains;if(!Array.isArray(gains)||gains.length!==10||gains.some(v=>!Number.isFinite(v)||Math.abs(v)>12))throw Error('Invalid EQ');payload.gains=gains;payload.enabled=m.value.enabled===true;}
+    if(payload.type==='eq'){const gains=m.value.gains;if(!Array.isArray(gains)||gains.length!==10||gains.some(v=>!Number.isFinite(v)||Math.abs(v)>12))throw Error('Invalid EQ');payload.gains=gains;payload.enabled=m.value.enabled===true;const wet=Number(m.value.reverb||0);if(!Number.isFinite(wet)||wet<0||wet>.35)throw Error('Invalid reverb');payload.reverb=wet;}
     return await chrome.runtime.sendMessage(payload);
    }
    const result=await chrome.tabs.sendMessage(target.id,{type:'sm-native-bridge',op:m.op,name:m.name,value:m.value});
