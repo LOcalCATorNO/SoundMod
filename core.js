@@ -39,7 +39,7 @@
   function searchVariants(t){const v=variants(t),x=v[0];if(!x)return [];const title=stripCredits(x.title);return [...new Map([{artist:x.artist,title},...artistAliases(x.artist).map(artist=>({artist,title})),{artist:'',title},...v].map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];}
   // Exact title AND artist for automatic selection. Keep versions intact.
   const artistNorm = s => canonicalArtist(s).split(' ').filter(x=>!['и','and','feat','ft','featuring','with'].includes(x)).sort().join(' ');
-  function exactMatch(r,t){const x=variants(t)[0];if(!x||!x.artist||!r.artistName||!r.trackName)return false;return norm(r.trackName)===norm(x.title)&&artistNorm(r.artistName)===artistNorm(x.artist)&&(!Number(r.duration)||!Number(t.duration)||Math.abs(Number(r.duration)-Number(t.duration))<=12);}
+  function exactMatch(r,t){const x=variants(t)[0];if(!x||!x.artist||!r.artistName||!r.trackName)return false;return baseTitle(r.trackName)===baseTitle(x.title)&&version(r.trackName)===version(x.title)&&artistQuality(r.artistName,x.artist)>=.92&&(!Number(r.duration)||!Number(t.duration)||Math.abs(Number(r.duration)-Number(t.duration))<=12);}
   function autoPick(records,t){return records.find(r=>exactMatch(r,t)&&!r.durationMismatch&&!r.unverifiedMetadata);}
   function rank(records,t){return records.map(r=>{
     const v=variants(t);let best=0;
