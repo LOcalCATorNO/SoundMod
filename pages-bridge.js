@@ -12,6 +12,6 @@
   catch(err){post('response',{id,response:{ok:false,error:String(err.message||err)}});}
  });
  chrome.storage.onChanged.addListener((changes,area)=>{if(area!=='local')return;const safe=Object.fromEntries(Object.entries(changes).filter(([k])=>['adBlock','offset','reduceMotion','waveHistory','disabled'].includes(k)||k.startsWith('lyrics:')));if(Object.keys(safe).length)post('storage',{changes:safe});});
- chrome.runtime.onMessage.addListener(m=>{if(['sm-capture-state','sm-transcript'].includes(m?.type))post('event',{value:m});});
+ chrome.runtime.onMessage.addListener(m=>{if(['sm-capture-state','sm-transcript','sm-lab-frame'].includes(m?.type))post('event',{value:m});});
  post('ready',{});
 })();

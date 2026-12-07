@@ -36,7 +36,7 @@
  });
  const keys=k=>['adBlock','offset','reduceMotion','waveHistory','disabled'].includes(k)||k.startsWith('lyrics:');
  chrome.storage.onChanged.addListener((changes,area)=>{if(area!=='local')return;if(changes.disabled){disabled=!!changes.disabled.newValue;if(disabled)paint('off');}const safe=Object.fromEntries(Object.entries(changes).filter(([k])=>keys(k)));if(Object.keys(safe).length)post('storage',{changes:safe});});
- chrome.runtime.onMessage.addListener(m=>{if(['sm-capture-state','sm-transcript'].includes(m?.type))post('event',{value:m});});
+ chrome.runtime.onMessage.addListener(m=>{if(['sm-capture-state','sm-transcript','sm-lab-frame'].includes(m?.type))post('event',{value:m});});
  chrome.storage.local.get({disabled:false}).then(s=>{disabled=s.disabled;frame.src=url.href;document.documentElement.append(frame);});
  setInterval(()=>{if(mode!=='off'&&Date.now()-lastSeen>12000)paint('off');},2000);
  window.addEventListener('pagehide',()=>paint('off'));
