@@ -1,0 +1,88 @@
+{
+  "manifest_version": 3,
+  "name": "SoundMod — Listening Studio",
+  "version": "0.15.0",
+  "description": "SoundCloud player with automatic multi-source synchronized lyrics.",
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "tabCapture",
+    "offscreen",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://soundcloud.com/*",
+    "https://*.soundcloud.com/*",
+    "https://lrclib.net/*",
+    "https://api.lyrics.ovh/*",
+    "https://itunes.apple.com/*",
+    "https://karalyr.com/*",
+    "https://www.karalyr.com/*",
+    "https://pesni.ru/*",
+    "https://genius.com/*",
+    "https://www.genius.com/*",
+    "https://api.lrcmux.dev/*",
+    "https://lyricsplus.binimum.org/*",
+    "https://lyricsplus.atomix.one/*",
+    "https://api.liriqo-alfarrizi.my.id/*",
+    "https://unison.betterlyrics.org/*",
+    "https://api.betterlyrics.org/*",
+    "http://127.0.0.1:8765/*",
+    "https://localcatorno.github.io/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SoundMod",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*"
+      ],
+      "js": [
+        "core.js",
+        "wave.js",
+        "player.js"
+      ],
+      "run_at": "document_idle",
+      "css": [
+        "native.css"
+      ]
+    },
+    {
+      "matches": [
+        "https://genius.com/*",
+        "https://www.genius.com/*"
+      ],
+      "js": [
+        "genius.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://localcatorno.github.io/SoundMod/*"
+      ],
+      "js": [
+        "pages-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "player.css"
+      ],
+      "matches": [
+        "https://soundcloud.com/*",
+        "https://www.soundcloud.com/*"
+      ]
+    }
+  ],
+  "minimum_chrome_version": "116"
+}
