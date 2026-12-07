@@ -50,14 +50,16 @@ const SM_PAGES='https://localcatorno.github.io/SoundMod/';
 const smAllowedKey=k=>typeof k==='string'&&k.length<2048&&(['adBlock','offset','reduceMotion','waveHistory','disabled'].includes(k)||k.startsWith('lyrics:'));
 async function smTarget(){const tabs=await chrome.tabs.query({url:['https://soundcloud.com/*','https://www.soundcloud.com/*']});tabs.sort((a,b)=>Number(!!b.audible)-Number(!!a.audible)||(b.lastAccessed||0)-(a.lastAccessed||0));if(!tabs.length)throw Error('Открой SoundCloud и запусти трек');return tabs[0];}
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
- if(m?.type!=='sm-pages-rpc')return false;
- if(!s.tab?.url?.startsWith(SM_PAGES)||!s.url?.startsWith(SM_PAGES)||s.frameId!==0){reply({ok:false,error:'Invalid origin'});return false;}
+ if(!['sm-pages-rpc','sm-embed-rpc'].includes(m?.type))return false;
+ const embedded=m.type==='sm-embed-rpc';
+ const sc=u=>/^https:\/\/(www\.)?soundcloud\.com\//.test(u||'');
+ if(s.frameId!==0||s.id!==chrome.runtime.id||(embedded?(!sc(s.tab?.url)||!sc(s.url)):(!s.tab?.url?.startsWith(SM_PAGES)||!s.url?.startsWith(SM_PAGES)))){reply({ok:false,error:'Invalid origin'});return false;}
  (async()=>{
   if(m.op==='store-get'){const input=m.value;if(input===null||input===undefined||typeof input!=='string'&&typeof input!=='object')throw Error('Explicit storage keys required');const keys=typeof input==='string'?[input]:Array.isArray(input)?input:Object.keys(input||{});if(!keys.every(smAllowedKey))throw Error('Invalid storage key');return await chrome.storage.local.get(input);}
   if(m.op==='store-set'){if(!m.value||!Object.keys(m.value).every(smAllowedKey)||JSON.stringify(m.value).length>300000)throw Error('Invalid storage value');await chrome.storage.local.set(m.value);return true;}
   if(m.op==='store-remove'){if(!smAllowedKey(m.value))throw Error('Invalid storage key');await chrome.storage.local.remove(m.value);return true;}
   if(!['state','command','service'].includes(m.op))throw Error('Invalid operation');
-  const target=await smTarget();const result=await chrome.tabs.sendMessage(target.id,{type:'sm-native-bridge',op:m.op,name:m.name,value:m.value});
+  const target=embedded?s.tab:await smTarget();const result=await chrome.tabs.sendMessage(target.id,{type:'sm-native-bridge',op:m.op,name:m.name,value:m.value});
   if(!result?.ok)throw Error(result?.error||'SoundCloud bridge unavailable');
   if(m.op==='command'&&m.name==='queue'){await chrome.tabs.update(target.id,{active:true});await chrome.windows.update(target.windowId,{focused:true});}
   return result.data;

@@ -2,3 +2,5 @@
 html.sm-native-replaced .playControls { opacity:0!important; pointer-events:none!important; }
 html.sm-native-replaced body { padding-bottom: 90px; }
 html.sm-stage-open,html.sm-stage-open body{overflow:hidden!important;overscroll-behavior:none!important}
+
+html.sm-cloud-open,html.sm-cloud-open body{overflow:hidden!important;overscroll-behavior:none!important}
