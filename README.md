@@ -54,3 +54,6 @@ Pages configuration: Settings → Pages → Deploy from a branch → main → / 
 Cloud UI обновляется через F5 на SoundCloud. Для новых команд библиотеки и настоящего EQ нужен Bridge 0.17; включение захвата — кнопка Audio Lab в popup расширения. Спектр и звук обрабатываются на ПК, без отправки аудио. Визуализация не подменяет отсутствующий сигнал синтетическим. Плейлисты и очередь читаются только из доступных элементов текущей страницы, а поиск каталога использует штатный SoundCloud. Облачный ИИ без серверных ключей не подключён.
 
 0.17.1: duration-aware lyric prefetch, real cover pulse, local reverb and supported media-element speed controls. Reverb and speed require the updated Bridge.
+
+## 0.18 — Minimal player
+Cloud UI: cover, synchronized lyrics, original Liquid Glass dock and collapse. No sidebars. Existing Bridge 0.17 can display the new interface after reload. Optional Bridge 0.18 adds silent queue snapshots that restore native queue visibility and scroll; prefetch uses actual queue when available and otherwise tracks exposed on the page. Audio Lab engine remains bundled, but its menu is intentionally absent from the minimal player. Cache candidates retain version and duration checks, retry failed sources and preserve the current track on transient connection errors.
