@@ -33,7 +33,7 @@ async function get(t,{force=false,warm=false}={}){
  if(!force&&hit&&(!d||hit.duration&&Math.abs(hit.duration-d)<=5||hit.data.some(r=>Number(r.duration)>0&&Math.abs(r.duration-d)<=5))){const data=candidates(t);if(data.length&&core.choose(data,t))return {ok:true,data,cached:true};}
  const j=k+'|'+Math.round(d);if(jobs.has(j))return jobs.get(j);
  if(warm&&retry.get(k)>Date.now())return {ok:false,data:[]};
- const job=(async()=>{try{const result=await api.runtime.sendMessage({type:'lyrics',track:canonical(t)});if(result?.ok&&result.data?.length){save(t,result.data);retry.delete(k);}else retry.set(k,Date.now()+20000);return result||{ok:false};}catch(e){retry.set(k,Date.now()+20000);return {ok:false,error:String(e)};}finally{jobs.delete(j);}})();
+ const job=(async()=>{try{const result=await api.runtime.sendMessage({type:'lyrics',track:canonical(t)});if(result?.ok&&result.data?.length){save(t,result.data);if(core.choose(candidates(t),t))retry.delete(k);else retry.set(k,Date.now()+60000);}else retry.set(k,Date.now()+20000);return result||{ok:false};}catch(e){retry.set(k,Date.now()+20000);return {ok:false,error:String(e)};}finally{jobs.delete(j);}})();
  jobs.set(j,job);return job;
 }
 window.SMLyricsCache={get,candidates};
@@ -54,7 +54,7 @@ async function prefetch(){
  const p=s.pool||[],i=q.findIndex(t=>id(t)===current);
  const source=q.length?(i>=0?q.slice(i+1):q):p;
  const rows=[...new Map(source.filter(t=>t?.title&&(t.artist||core.variants(t)[0]?.artist)&&id(t)!==id(s)).map(t=>[id(t),t])).values()].slice(0,10);
- const todo=rows.filter(t=>!find(t)&&!(retry.get(id(t))>Date.now()));
+ const todo=rows.filter(t=>{if(retry.get(id(t))>Date.now())return false;const hit=find(t);return !hit||(!core.choose(candidates(t),t)&&Date.now()-hit.at>60000);});
  if(!todo.length)return;
  warming=true;try{for(let i=0;i<todo.length;i+=2){if(document.hidden)break;await Promise.allSettled(todo.slice(i,i+2).map(t=>get(t,{warm:true})));}}finally{warming=false;}
 }
