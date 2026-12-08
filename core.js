@@ -25,15 +25,15 @@
   // Strip credits, not version labels. Mixed-language aliases are common in Russian catalogs.
   const stripCredits=s=>clean(s).replace(/\s*[\[(](?:feat\.?|ft\.?|featuring|with|при участии)\s+[^\])]*[\])]/gi,'').replace(/\s+(?:feat\.?|ft\.?|featuring|при участии)\s+.*$/i,'').trim();
   const stripTranslation=s=>/[а-яё]/i.test(s)?clean(s).replace(/\s*\(([a-z][a-z '\-]{2,60})\)\s*$/i,(m,v)=>/^(?:remix|cover|live|acoustic|instrumental|remaster(?:ed)?|sped up|slowed|nightcore|version|part)\b/i.test(v)?m:'').trim():clean(s);
-  const aliases=[['Децл','Detsl','Decl','Detsl aka Le Truk','Децл aka Le Truk','Децл (Detsl aka Le Truk)','ДеЦл aka Le Трук','Le Truk'],['Баста','Basta'],['Гуф','Guf'],['Купер','Kuper'],['ШЕFF','SHEFF','Мастер Шеff'],['Секси Лия','Sexy Lia','Sexy Liya']];
+  const aliases=[['M.I.A.','M I A','MIA'],['Децл','Detsl','Decl','Detsl aka Le Truk','Децл aka Le Truk','Децл (Detsl aka Le Truk)','ДеЦл aka Le Трук','Le Truk'],['Баста','Basta'],['Гуф','Guf'],['Купер','Kuper'],['ШЕFF','SHEFF','Мастер Шеff'],['Секси Лия','Sexy Lia','Sexy Liya']];
   function canonicalArtist(s){let n=norm(s);for(const group of aliases){for(const alias of [...group].sort((a,b)=>b.length-a.length)){const token=norm(alias);n=(' '+n+' ').split(' '+token+' ').join(' '+norm(group[0])+' ').trim();}}return n;}
   function artistAliases(s){const n=canonicalArtist(s);const group=aliases.find(g=>norm(g[0])===n);return group?[clean(s),...group.slice(0,4)]:[clean(s)];}
   function variants(t){
     const title=clean(t.title).replace(/^current track:\s*/i,'').replace(/\s*[\[(](?:official(?: music)? video|lyrics?|audio|официальное видео|текст песни)[^\])]*[\])]/gi,'').trim();
-    const artist=clean(t.artist), split=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    const artist=clean(t.artist), split=title.match(/^(.{1,100}?)\s*[-–—]\s+(.+)$/)||title.match(/^(.{1,100}?)\s+[-–—]\s*(.+)$/);
     const main=split?{artist:split[1].trim(),title:split[2].trim()}:{artist,title};
     const short=stripCredits(main.title);const rows=[main,{artist:main.artist,title:short},...artistAliases(main.artist).map(artist=>({artist,title:short})),{artist:'',title:short}];
-    if(split)rows.push({artist,title:main.title},{artist,title});
+    if(split&&canonicalArtist(artist)===canonicalArtist(main.artist))rows.push({artist,title:main.title});
     const alternate=rows.flatMap(r=>{const title=stripTranslation(r.title.replace(/\s*[\[(](?:re-?master(?:ed)?|ремастер)(?:[^\])]*?)[\])]/gi,'').trim());return title!==r.title?[{...r,title}]:[];});return [...new Map([...rows,...alternate].filter(r=>r.title).map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];
   }
   function searchVariants(t){const v=variants(t),x=v[0];if(!x)return [];const title=stripCredits(x.title);return [...new Map([{artist:x.artist,title},...artistAliases(x.artist).map(artist=>({artist,title})),{artist:'',title},...v].map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];}
@@ -49,16 +49,32 @@
   // Keep version suffixes meaningful; remaster is not a different composition.
   const baseTitle=s=>norm(stripTranslation(stripCredits(clean(s))).replace(/\s*[\[(](?:re-?master(?:ed)?|ремастер)(?:[^\])]*?)[\])]/gi,''));
   const version=s=>{const n=norm(s);return (n.match(/(?:^| )(?:\d+ \d+|remix|cover|live|sped up|slowed|nightcore|ремикс|кавер|лайв|instrumental|инструментал|acoustic|акустика|(?:part|pt|часть|версия|version) \d+)(?= |$)/g)||[]).map(x=>x.trim()).concat((n.match(/(?:^| )(\d+|ii|iii|iv|v)$/)&&!/(?:\d+ \d+)$/.test(n))?[n.match(/(?:^| )(\d+|ii|iii|iv|v)$/)[1]]:[]).join('|');};
-  function lyricText(r){return (r?.timedLines?.length?r.timedLines.map(l=>l.text).join('\n'):'')||parseLRC(r?.syncedLyrics).map(l=>l.text).join('\n')||clean(r?.plainLyrics);}
+  function spacedWords(words,lineText){
+    if(!Array.isArray(words)||!words.length)return [];
+    const reference=String(lineText||'').trim();
+    let pos=0,ok=!!reference,parts=[];
+    for(const word of words){
+      const token=String(word.text||'').trim();
+      if(!token){parts.push({...word,text:String(word.text||'')});continue;}
+      const next=reference.toLowerCase().indexOf(token.toLowerCase(),pos);
+      if(next<0||reference.slice(pos,next).trim()){ok=false;break;}
+      parts.push({...word,text:reference.slice(pos,next+token.length)});pos=next+token.length;
+    }
+    const raw=words.map(w=>String(w.text||''));
+    if(ok&&!reference.slice(pos).trim()&&(/\s/.test(reference)||raw.length===1))return parts;
+    if(raw.some(w=>/\s/.test(w)))return words;
+    return words.map((w,i)=>({...w,text:(i&&!/^[,.;:!?%)\]}…]/u.test(raw[i])&&!/['’\-]$/.test(raw[i-1])&&!/^['’]/.test(raw[i])?' ':'')+raw[i]}));
+  }
+  function lyricText(r){return (r?.timedLines?.length?r.timedLines.map(l=>l.words?.length?spacedWords(l.words,l.text).map(w=>w.text).join(''):l.text).join('\n'):'')||parseLRC(r?.syncedLyrics).map(l=>l.text).join('\n')||clean(r?.plainLyrics);}
   function looksLikeLyrics(r){const text=lyricText(r);if(!text||/^\s*(?:<(!doctype|html)|\{[\s"']|error:|access denied|not found|captcha|текст не найден)/i.test(text))return false;const tokens=text.match(/[\p{L}]+/gu)||[];if(!tokens.length)return false;const chars=tokens.reduce((n,w)=>n+w.length,0);if(tokens.some(w=>w.length>=40)&&tokens.filter(w=>w.length>=40).reduce((n,w)=>n+w.length,0)>chars*.25)return false;if(tokens.length>=8&&new Set(tokens.map(norm)).size<=2)return false;return true;}
   function textAgreement(a,b){const tokens=x=>norm(lyricText(x)).split(' ').filter(Boolean);const x=tokens(a),y=tokens(b);if(x.length<12||y.length<12)return 0;const grams=v=>new Set(v.slice(0,-2).map((w,i)=>v.slice(i,i+3).join(' ')));const u=grams(x),v=grams(y);return [...u].filter(z=>v.has(z)).length/Math.max(u.size,v.size,1);}
   function lineProgress(lines,i,time,duration){const l=lines[i];if(!l)return 0;const next=lines[i+1]?.time;const end=Number.isFinite(next)&&next>l.time?next:Math.min(duration>l.time?duration:Infinity,l.time+Math.max(1.5,Math.min(7,l.text.length*.105)));return progress({start:l.time,end:Math.max(l.time+.1,end)},time);}
   function editSim(a,b){a=baseTitle(a);b=baseTitle(b);if(!a||!b)return 0;let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+(a[i-1]!==b[j-1]));row=next;}return 1-row[b.length]/Math.max(a.length,b.length);}
   function artistQuality(a,b){const x=new Set(artistNorm(a).split(' ').filter(Boolean)),y=new Set(artistNorm(b).split(' ').filter(Boolean));if(!x.size||!y.size)return 0;const same=[...y].filter(v=>x.has(v)).length;return Math.max(same/Math.max(x.size,y.size),same/y.size>=1&&y.size>=1? .92:0);}
-  function matchQuality(r,t){if(!r?.trackName||!r.artistName||r.unverifiedMetadata)return 0;let best=0;for(const x of variants(t)){if(version(r.trackName)!==version(x.title))continue;const a=baseTitle(r.trackName),b=baseTitle(x.title);if(!a||!b)continue;const title=a===b?1:Math.max(similarity(a,b),editSim(a,b));const artist=artistQuality(r.artistName,x.artist);const delta=Number(r.duration)&&Number(t.duration)?Math.abs(r.duration-t.duration):Infinity;const sameDuration=delta<=5;const veryClose=delta<=2;if(title===1&&artist>=.75)best=Math.max(best,delta>12&&delta!==Infinity?.91:1);else if(title>=.88&&artist>=.75&&sameDuration&&a.length>=9)best=Math.max(best,.94);else if(title===1&&veryClose&&a.length>=9&&a.split(' ').length>=2)best=Math.max(best,.88);}
+  function matchQuality(r,t){if(!r?.trackName||!r.artistName||r.unverifiedMetadata)return 0;let best=0;for(const x of variants(t)){if(version(r.trackName)!==version(x.title))continue;const a=baseTitle(r.trackName),b=baseTitle(x.title);if(!a||!b)continue;const title=a===b?1:Math.max(similarity(a,b),editSim(a,b));const artist=artistQuality(r.artistName,x.artist);const delta=Number(r.duration)&&Number(t.duration)?Math.abs(r.duration-t.duration):Infinity;const sameDuration=delta<=5;const veryClose=delta<=2;if(title===1&&artist>=.75)best=Math.max(best,delta>12&&delta!==Infinity?.91:1);else if(title>=.88&&artist>=.75&&sameDuration&&a.length>=9)best=Math.max(best,.94);else if(title===1&&veryClose&&artist>0&&a.length>=9&&a.split(' ').length>=2)best=Math.max(best,.88);}
   return best;}
   function choose(records,t){const valid=records.filter(looksLikeLyrics).map(r=>({r,q:matchQuality(r,t)})).filter(x=>x.q>=.88);const ambiguous=new Set(valid.filter(x=>x.q<.94&&valid.some(y=>y!==x&&y.q>=.88&&artistNorm(y.r.artistName)!==artistNorm(x.r.artistName))));for(const x of ambiguous)x.q=0;const quality=r=>r.durationMismatch?0:r.timedLines?.some(l=>l.words?.length)||parseLRC(r.syncedLyrics).some(l=>l.words?.length)?3:r.syncedLyrics||r.timedLines?.length?2:0;let pool=valid.filter(x=>x.q>=.88);const credible=pool.filter(x=>x.q>=.94&&norm(lyricText(x.r)).split(' ').length>=20);const count=x=>new Set(credible.filter(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)>=.65).map(y=>y.r.source)).size;const conflicting=credible.some(x=>credible.some(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)<.15));if(conflicting){const max=Math.max(...credible.map(count));if(max===0)return undefined;pool=credible.filter(x=>count(x)===max);}return pool.sort((a,b)=>Math.floor(b.q*10)-Math.floor(a.q*10)||quality(b.r)-quality(a.r)||b.q-a.q)[0]?.r;}
-  root.SMCore={clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
+  root.SMCore={spacedWords,clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
 })(typeof globalThis!=='undefined'?globalThis:window);
 /* Match recognized short phrases against known lyrics, never invent a timestamp. */
 (function(a){
