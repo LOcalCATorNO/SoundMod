@@ -1,7 +1,7 @@
 'use strict';
 let stream,context,recorder,clock,token,loop,session=0,busy=false,analyser,headroom,filters=[],telemetry,eqGains=Array(10).fill(0),eqEnabled=true,reverb=0,wetGain,dryGain;
 function position(c){return c.time+(performance.now()-c.received)/1000*(c.rate||1);}
-function valid(c){return c?.playing&&c.key&&!c.hasWordTiming&&performance.now()-c.received<2500;}
+function valid(c){return c?.playing&&c.key&&performance.now()-c.received<2500;}
 let recognitionQueue=[],draining=false;function stop(){session++;recognitionQueue=[];draining=false;clearInterval(loop);clearInterval(telemetry);analyser=null;filters=[];headroom=null;if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());context?.close().catch(()=>{});stream=null;context=null;clock=null;busy=false;}
 function record(){
  if(!token||!stream||recorder?.state==='recording'||!valid(clock))return;
