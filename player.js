@@ -141,7 +141,7 @@ async function loadLyrics({force=false}={}){
  const update=(final=false)=>{if(!valid())return;const best=api.choose(confirmedRecords(matches,t),t);if(best&&signature(best)!==signature(shown)){if(!shown||api.timingQuality(best,t)>=api.timingQuality(shown,t)||api.matchQuality(shown,t)<.88){shown=best;showLyrics(best);}}else if(!best&&final&&!same&&shown&&!heardLines.length&&!lyricRecord?.live){shown=null;showLyrics(null);}return !!shown;};
  const cached=remote?window.SMLyricsCache?.candidates(t)||[]:[];matches.push(...cached);update();
  const v=api.variants(t)[0]||t,search={...t,title:v.title,artist:v.artist};
- const g=searchGenius(search,id).then(h=>{if(valid()){matches.push(...h);update();}}).catch(()=>{});
+ const preferred=api.searchVariants(t)[0]||search;const g=searchGenius({...search,title:preferred.title,artist:preferred.artist},id).then(h=>{if(valid()){matches.push(...h);update();}}).catch(()=>{});
  result=remote&&window.SMLyricsCache?await window.SMLyricsCache.get(t,{force}):await send({type:'lyrics',track:search});
  if(!valid())return;matches.push(...(result.data||[]));update();await g;if(!valid())return;
  if(!update(true)&&!heardLines.length&&!lyricRecord?.live){showSearchFailure(result);lyricRetryAt=Date.now()+(result.ok?45000:6500);}else if(api.timingQuality(lyricRecord,t)<3&&!lyricRecord?.live)lyricRetryAt=Date.now()+90000;

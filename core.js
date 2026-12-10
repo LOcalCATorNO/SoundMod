@@ -28,18 +28,26 @@
   const aliases=[['M.I.A.','M I A','MIA'],['Децл','Detsl','Decl','Detsl aka Le Truk','Децл aka Le Truk','Децл (Detsl aka Le Truk)','ДеЦл aka Le Трук','Le Truk'],['Баста','Basta'],['Гуф','Guf'],['Купер','Kuper'],['ШЕFF','SHEFF','Мастер Шеff'],['Секси Лия','Sexy Lia','Sexy Liya']];
   function canonicalArtist(s){let n=norm(s);for(const group of aliases){for(const alias of [...group].sort((a,b)=>b.length-a.length)){const token=norm(alias);n=(' '+n+' ').split(' '+token+' ').join(' '+norm(group[0])+' ').trim();}}return n;}
   function artistAliases(s){const n=canonicalArtist(s);const group=aliases.find(g=>norm(g[0])===n);return group?[clean(s),...group.slice(0,4)]:[clean(s)];}
+  // Catalog aliases are scoped to the credited artists and exact original title.
+  // Never apply them to the 2.0 sequel or unrelated tracks named "ЧП".
+  function catalogTitle(title,artist){
+    const n=norm(stripCredits(title)),a=canonicalArtist(artist).split(' ');
+    const pair=a.includes('баста')&&a.includes('гуф');
+    const original=['чайный пьяница','чп','chp','ch p','ч п','чп чайный пьяница','chp chaynyy pyanitsa','чайный пьяница чп','чп td'];
+    return pair&&original.includes(n)?'ЧП':null;
+  }
   function variants(t){
     const title=clean(t.title).replace(/^current track:\s*/i,'').replace(/\s*[\[(](?:official(?: music)? video|lyrics?|audio|официальное видео|текст песни)[^\])]*[\])]/gi,'').trim();
     const artist=clean(t.artist), split=title.match(/^(.{1,100}?)\s*[-–—]\s+(.+)$/)||title.match(/^(.{1,100}?)\s+[-–—]\s*(.+)$/);
     const main=split?{artist:split[1].trim(),title:split[2].trim()}:{artist,title};
-    const short=stripCredits(main.title);const rows=[main,{artist:main.artist,title:short},...artistAliases(main.artist).map(artist=>({artist,title:short})),{artist:'',title:short}];
+    const short=stripCredits(main.title);const alt=catalogTitle(short,main.artist);const catalog=alt?[{artist:'Баста feat. Гуф',title:'ЧП'},{artist:'Баста feat. GUF',title:'ChP'},{artist:'Guf feat. Баста',title:'ЧП'},{artist:'Basta & Guf',title:'ChP'}]:[];const rows=[main,...catalog,{artist:main.artist,title:short},...artistAliases(main.artist).map(artist=>({artist,title:short})),{artist:'',title:short}];
     if(split&&canonicalArtist(artist)===canonicalArtist(main.artist))rows.push({artist,title:main.title});
     const alternate=rows.flatMap(r=>{const title=stripTranslation(r.title.replace(/\s*[\[(](?:re-?master(?:ed)?|ремастер)(?:[^\])]*?)[\])]/gi,'').trim());return title!==r.title?[{...r,title}]:[];});return [...new Map([...rows,...alternate].filter(r=>r.title).map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];
   }
-  function searchVariants(t){const v=variants(t),x=v[0];if(!x)return [];const title=stripCredits(x.title);return [...new Map([{artist:x.artist,title},...artistAliases(x.artist).map(artist=>({artist,title})),{artist:'',title},...v].map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];}
+  function searchVariants(t){const v=variants(t),x=v[0];if(!x)return [];const title=stripCredits(x.title);const alt=catalogTitle(title,x.artist);const preferred=alt?v.slice(1,5):[];return [...new Map([...preferred,{artist:x.artist,title},...artistAliases(x.artist).map(artist=>({artist,title})),{artist:'',title},...v].map(r=>[norm(r.artist)+'|'+norm(r.title),r])).values()];}
   // Exact title AND artist for automatic selection. Keep versions intact.
   const artistNorm = s => canonicalArtist(s).split(' ').filter(x=>!['и','and','feat','ft','featuring','with'].includes(x)).sort().join(' ');
-  function exactMatch(r,t){const x=variants(t)[0];if(!x||!x.artist||!r.artistName||!r.trackName)return false;return baseTitle(r.trackName)===baseTitle(x.title)&&version(r.trackName)===version(x.title)&&artistQuality(r.artistName,x.artist)>=.92&&(!Number(r.duration)||!Number(t.duration)||Math.abs(Number(r.duration)-Number(t.duration))<=12);}
+  function exactMatch(r,t){const x=variants(t)[0];if(!x||!x.artist||!r.artistName||!r.trackName)return false;return (baseTitle(r.trackName)===baseTitle(x.title)||!!(catalogTitle(r.trackName,r.artistName)&&catalogTitle(x.title,x.artist)))&&version(r.trackName)===version(x.title)&&artistQuality(r.artistName,x.artist)>=.92&&(!Number(r.duration)||!Number(t.duration)||Math.abs(Number(r.duration)-Number(t.duration))<=12);}
   function autoPick(records,t){return records.find(r=>exactMatch(r,t)&&!r.durationMismatch&&!r.unverifiedMetadata);}
   function rank(records,t){return records.map(r=>{
     const v=variants(t);let best=0;
@@ -84,7 +92,7 @@
     return good>=Math.max(1,Math.ceil(rows.filter(l=>l.text).length*.65))?3:2;
   }
   function choose(records,t){const valid=records.filter(looksLikeLyrics).map(r=>({r,q:matchQuality(r,t)})).filter(x=>x.q>=.88);const ambiguous=new Set(valid.filter(x=>x.q<.94&&valid.some(y=>y!==x&&y.q>=.88&&artistNorm(y.r.artistName)!==artistNorm(x.r.artistName))));for(const x of ambiguous)x.q=0;const quality=r=>timingQuality(r,t);let pool=valid.filter(x=>x.q>=.88);const credible=pool.filter(x=>x.q>=.94&&norm(lyricText(x.r)).split(' ').length>=20);const count=x=>new Set(credible.filter(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)>=.65).map(y=>y.r.source)).size;const conflicting=credible.some(x=>credible.some(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)<.15));if(conflicting){const max=Math.max(...credible.map(count));if(max===0)return undefined;pool=credible.filter(x=>count(x)===max);}const strong=pool.filter(x=>x.q>=.94);if(strong.length)pool=strong;return pool.sort((a,b)=>quality(b.r)-quality(a.r)||b.q-a.q)[0]?.r;}
-  root.SMCore={timingQuality,spacedWords,clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
+  root.SMCore={catalogTitle,timingQuality,spacedWords,clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
 })(typeof globalThis!=='undefined'?globalThis:window);
 /* Match recognized short phrases against known lyrics, never invent a timestamp. */
 (function(a){

@@ -11,6 +11,13 @@ assert.equal(c.variants({title:'M I A - Paper Planes',artist:'Diplo'})[0].artist
 assert.equal(c.matchQuality({trackName:'Paper Planes',artistName:'Diplo',duration:205},{title:'M I A - Paper Planes',artist:'Diplo',duration:205}),0);
 assert(c.exactMatch({trackName:'Paper Planes',artistName:'M.I.A.',duration:205},{title:'M I A - Paper Planes',artist:'Diplo',duration:205}));
 assert.equal(c.spacedWords([{text:'Hello'},{text:'world'}],'Hello world').map(w=>w.text).join(''),'Hello world');
+const tea={title:'Чайный Пьяница',artist:'Баста & Гуф',duration:315};
+assert(c.searchVariants(tea).some(x=>x.title==='ЧП'));
+assert(c.searchVariants(tea).some(x=>x.title==='ChP'));
+assert(c.exactMatch({trackName:'ChP',artistName:'Баста feat. GUF',duration:315},tea));
+assert.equal(c.matchQuality({trackName:'Чайный пьяница 2.0',artistName:'Баста & Гуф',duration:315},tea),0);
+assert(!c.catalogTitle('Чайный пьяница','Другой исполнитель'));
+assert(!c.catalogTitle('Чайный пьяница 2.0','Баста & Гуф'));
 const testTrack={title:'Synthetic song',artist:'Test artist',duration:120};
 const plain={trackName:testTrack.title,artistName:testTrack.artist,duration:120,source:'plain',plainLyrics:'We watch the sunrise today'};
 const synced={...plain,source:'timed',syncedLyrics:'[00:08.00]We watch the sunrise today'};
