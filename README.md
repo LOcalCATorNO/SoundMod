@@ -57,3 +57,6 @@ Cloud UI обновляется через F5 на SoundCloud. Для новых
 
 ## 0.18 — Minimal player
 Cloud UI: cover, synchronized lyrics, original Liquid Glass dock and collapse. No sidebars. Existing Bridge 0.17 can display the new interface after reload. Optional Bridge 0.18 adds silent queue snapshots that restore native queue visibility and scroll; prefetch uses actual queue when available and otherwise tracks exposed on the page. Audio Lab engine remains bundled, but its menu is intentionally absent from the minimal player. Cache candidates retain version and duration checks, retry failed sources and preserve the current track on transient connection errors.
+
+## 0.19 — Timing recovery
+Cloud selects word-level timing over line/plain candidates with strong identity and checks durations. Weak caches expire and search retries. Bridge 0.19 adds exact LRCLIB lookup and continuous bounded 6s local capture. Local recognition still requires user-enabled capture and the token-protected localhost Faster Whisper worker. It cannot provide future audio timestamps before listening. Observed full phrases can refine known line timing; unmatched words/lines are never assigned invented timestamps. Minimal player unchanged.

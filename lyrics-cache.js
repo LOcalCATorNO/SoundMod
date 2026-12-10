@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const api=window.SMRemote,core=window.SMCore;if(!api||!core)return;
-const cache=new Map(),jobs=new Map(),retry=new Map(),MAX=48,TTL=45*60*1000;
+const cache=new Map(),jobs=new Map(),retry=new Map(),MAX=48,TTL=45*60*1000,WEAK_TTL=90000;
 let warming=false,queueRequestAt=0,queueFor='',queueRows=[];
 const canonical=t=>{const v=core.variants(t)[0]||t;return {...t,title:core.stripCredits(v.title),artist:core.canonicalArtist(v.artist)==='m i a'?'M.I.A.':v.artist};};
 const identity=t=>{const v=canonical(t);return core.canonicalArtist(v.artist)+'|'+core.baseTitle(v.title)+'|'+core.version(v.title);};
@@ -16,7 +16,7 @@ function validate(r,t,e){
  // An identical URL alone is not proof of timing if the provider reports a different duration.
  const verified=d>0&&((rd>0&&Math.abs(d-rd)<=5)||(!rd&&e.duration>0&&Math.abs(e.duration-d)<=5&&!r.durationMismatch));
  if(verified)return r;
- if(r.ttml&&!r.plainLyrics&&!r.timedLines?.length&&!r.syncedLyrics)return null;
+ if(r.ttml&&!r.plainLyrics&&!r.timedLines?.length&&!r.syncedLyrics)return {...r,needsTimingCheck:true};
  const text=r.plainLyrics||r.timedLines?.map(l=>l.text).join('\n')||core.parseLRC(r.syncedLyrics).map(l=>l.text).join('\n');
  return text?{...r,plainLyrics:text,syncedLyrics:null,timedLines:null,ttml:null,durationMismatch:!!(d&&rd&&Math.abs(d-rd)>12)}:null;
 }
@@ -30,7 +30,7 @@ function save(t,data){
 try{for(const e of JSON.parse(localStorage.getItem('sm-lyrics-cache-v2')||'[]'))if(e?.id&&Array.isArray(e.data)&&Date.now()-e.at<TTL)cache.set(e.id,e);}catch{}
 async function get(t,{force=false,warm=false}={}){
  const k=id(t),d=duration(t),hit=find(t);
- if(!force&&hit&&(!d||hit.duration&&Math.abs(hit.duration-d)<=5||hit.data.some(r=>Number(r.duration)>0&&Math.abs(r.duration-d)<=5))){const data=candidates(t);if(data.length&&core.choose(data,t))return {ok:true,data,cached:true};}
+ if(!force&&hit&&(!d||hit.duration&&Math.abs(hit.duration-d)<=5||hit.data.some(r=>Number(r.duration)>0&&Math.abs(r.duration-d)<=5))){const data=candidates(t);const best=core.choose(data,t);if(best&&(core.timingQuality(best,t)>=3||Date.now()-hit.at<WEAK_TTL))return {ok:true,data,cached:true};}
  const j=k+'|'+Math.round(d);if(jobs.has(j))return jobs.get(j);
  if(warm&&retry.get(k)>Date.now())return {ok:false,data:[]};
  const job=(async()=>{try{const result=await api.runtime.sendMessage({type:'lyrics',track:canonical(t)});if(result?.ok&&result.data?.length){save(t,result.data);if(core.choose(candidates(t),t))retry.delete(k);else retry.set(k,Date.now()+60000);}else retry.set(k,Date.now()+20000);return result||{ok:false};}catch(e){retry.set(k,Date.now()+20000);return {ok:false,error:String(e)};}finally{jobs.delete(j);}})();
@@ -54,7 +54,7 @@ async function prefetch(){
  const p=s.pool||[],i=q.findIndex(t=>id(t)===current);
  const source=q.length?(i>=0?q.slice(i+1):q):p;
  const rows=[...new Map(source.filter(t=>t?.title&&(t.artist||core.variants(t)[0]?.artist)&&id(t)!==id(s)).map(t=>[id(t),t])).values()].slice(0,10);
- const todo=rows.filter(t=>{if(retry.get(id(t))>Date.now())return false;const hit=find(t);return !hit||(!core.choose(candidates(t),t)&&Date.now()-hit.at>60000);});
+ const todo=rows.filter(t=>{if(retry.get(id(t))>Date.now())return false;const hit=find(t);return !hit||(core.timingQuality(core.choose(candidates(t),t),t)<3&&Date.now()-hit.at>WEAK_TTL);});
  if(!todo.length)return;
  warming=true;try{for(let i=0;i<todo.length;i+=2){if(document.hidden)break;await Promise.allSettled(todo.slice(i,i+2).map(t=>get(t,{warm:true})));}}finally{warming=false;}
 }

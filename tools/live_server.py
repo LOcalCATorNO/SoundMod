@@ -41,7 +41,7 @@ class Handler(BaseHTTPRequestHandler):
         if not LOCK.acquire(blocking=False): self.respond(429, {'error':'busy'}); return
         try:
             raw = self.rfile.read(size)
-            segments, _ = MODEL.transcribe(io.BytesIO(raw), word_timestamps=True, beam_size=2, vad_filter=True, condition_on_previous_text=False)
+            segments, _ = MODEL.transcribe(io.BytesIO(raw), word_timestamps=True, beam_size=3, vad_filter=False, condition_on_previous_text=False)
             words = [{'text':w.word.strip(),'start':w.start,'end':w.end} for s in segments for w in (s.words or []) if w.word.strip() and w.start is not None and w.end is not None and w.end>w.start and w.probability>=.35]
             self.respond(200, {'words':words})
         except Exception as exc:

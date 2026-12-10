@@ -1,10 +1,34 @@
 'use strict';
 let stream,context,recorder,clock,token,loop,session=0,busy=false,analyser,headroom,filters=[],telemetry,eqGains=Array(10).fill(0),eqEnabled=true,reverb=0,wetGain,dryGain;
-function position(c){return c.time+(performance.now()-c.received)/1000;}
+function position(c){return c.time+(performance.now()-c.received)/1000*(c.rate||1);}
 function valid(c){return c?.playing&&c.key&&!c.hasWordTiming&&performance.now()-c.received<2500;}
-function stop(){session++;clearInterval(loop);clearInterval(telemetry);analyser=null;filters=[];headroom=null;if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());context?.close().catch(()=>{});stream=null;context=null;clock=null;busy=false;}
-function record(){if(!token||!stream||busy||recorder?.state==='recording'||!valid(clock))return;const start=position(clock),key=clock.key,at=performance.now(),generation=session;let invalid=false;const chunks=[];const r=new MediaRecorder(stream,{mimeType:'audio/webm;codecs=opus',audioBitsPerSecond:64000});recorder=r;r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};const watch=setInterval(()=>{if(!valid(clock)||clock.key!==key||Math.abs(position(clock)-(start+(performance.now()-at)/1000))>1.5){invalid=true;if(r.state==='recording')r.stop();}},200);const timer=setTimeout(()=>{if(r.state==='recording')r.stop();},9000);r.onstop=async()=>{clearInterval(watch);clearTimeout(timer);if(invalid||generation!==session||!chunks.length||!valid(clock)||clock.key!==key)return;busy=true;try{const resp=await fetch('http://127.0.0.1:8765/transcribe',{method:'POST',headers:{'X-SoundMod-Token':token,'Content-Type':'audio/webm'},body:new Blob(chunks,{type:'audio/webm'}),signal:AbortSignal.timeout(90000)});if(!resp.ok)throw Error('Local recognition '+resp.status);const data=await resp.json();if(generation===session&&clock?.key===key)await chrome.runtime.sendMessage({type:'sm-audio-result',key,words:(data.words||[]).map(w=>({...w,start:w.start+start,end:w.end+start}))});}catch(e){console.warn('SoundMod local recognition',e);}finally{if(generation===session)busy=false;}};r.start();}
-chrome.runtime.onMessage.addListener((m,s,reply)=>{if(m.target!=='sm-offscreen')return false;if(m.type==='lab-status'){reply({ok:!!stream,enabled:eqEnabled,gains:eqGains.slice(),active:!!stream});return false;}if(m.type==='eq'){if(!stream||!Array.isArray(m.gains)||m.gains.length!==10||m.gains.some(v=>!Number.isFinite(v)||Math.abs(v)>12)){reply({ok:false,error:'Audio Lab не активен или параметры неверны'});return false;}eqGains=m.gains.slice();eqEnabled=!!m.enabled;reverb=Math.max(0,Math.min(.35,Number(m.reverb)||0));applyEQ();reply({ok:true,gains:eqGains,enabled:eqEnabled});return false;}if(m.type==='clock'){clock={...m.clock,received:performance.now()};reply({ok:true});return false;}if(m.type==='stop'){stop();reply({ok:true});return false;}if(m.type==='start'){(async()=>{try{stop();token=m.token;if(token){const ping=await fetch('http://127.0.0.1:8765/health',{headers:{'X-SoundMod-Token':token},signal:AbortSignal.timeout(3000)});if(!ping.ok)throw Error('Локальный сервер или токен недоступен');}stream=await navigator.mediaDevices.getUserMedia({audio:{mandatory:{chromeMediaSource:'tab',chromeMediaSourceId:m.streamId}},video:false});context=new AudioContext();connectLab(stream);await context.resume();telemetry=setInterval(publishLab,100);stream.getAudioTracks()[0].addEventListener('ended',()=>{stop();chrome.runtime.sendMessage({type:'sm-capture-ended'}).catch(()=>{});});loop=setInterval(record,400);reply({ok:true});}catch(e){stop();reply({ok:false,error:e.message});}})();return true;}return false;});
+let recognitionQueue=[],draining=false;function stop(){session++;recognitionQueue=[];draining=false;clearInterval(loop);clearInterval(telemetry);analyser=null;filters=[];headroom=null;if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());context?.close().catch(()=>{});stream=null;context=null;clock=null;busy=false;}
+function record(){
+ if(!token||!stream||recorder?.state==='recording'||!valid(clock))return;
+ const start=position(clock),key=clock.key,at=performance.now(),generation=session,rate=clock.rate||1;
+ let invalid=false;const chunks=[];const r=new MediaRecorder(stream,{mimeType:'audio/webm;codecs=opus',audioBitsPerSecond:64000});recorder=r;
+ r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+ const watch=setInterval(()=>{if(!valid(clock)||clock.key!==key||Math.abs(position(clock)-(start+(performance.now()-at)/1000*rate))>1.5){invalid=true;if(r.state==='recording')r.stop();}},200);
+ const timer=setTimeout(()=>{if(r.state==='recording')r.stop();},6000);
+ r.onstop=()=>{clearInterval(watch);clearTimeout(timer);if(recorder===r)recorder=null;if(invalid||generation!==session||!chunks.length||clock?.key!==key)return;
+  recognitionQueue=recognitionQueue.filter(x=>x.key===key&&x.generation===generation);
+  // Bound memory/backlog when CPU cannot keep up. Never queue obsolete tracks.
+  if(recognitionQueue.length>=4)recognitionQueue.shift();
+  recognitionQueue.push({blob:new Blob(chunks,{type:'audio/webm'}),key,start,rate,generation});
+  drainRecognition();
+ };r.start();
+}
+async function drainRecognition(){
+ if(draining)return;draining=true;const gen=session;
+ try{while(recognitionQueue.length&&gen===session){
+  const job=recognitionQueue.shift();if(job.key!==clock?.key||job.generation!==session)continue;
+  try{const response=await fetch('http://127.0.0.1:8765/transcribe',{method:'POST',headers:{'X-SoundMod-Token':token,'Content-Type':'audio/webm'},body:job.blob,signal:AbortSignal.timeout(90000)});
+   if(!response.ok)throw Error('Local recognition '+response.status);const data=await response.json();
+   if(gen===session&&job.key===clock?.key)await chrome.runtime.sendMessage({type:'sm-audio-result',key:job.key,words:(data.words||[]).map(w=>({...w,start:job.start+w.start*job.rate,end:job.start+w.end*job.rate}))});
+  }catch(e){console.warn('SoundMod local recognition',e);}
+ }}finally{if(gen===session){draining=false;if(recognitionQueue.length)drainRecognition();}}
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{if(m.target!=='sm-offscreen')return false;if(m.type==='lab-status'){reply({ok:!!stream,enabled:eqEnabled,gains:eqGains.slice(),active:!!stream});return false;}if(m.type==='eq'){if(!stream||!Array.isArray(m.gains)||m.gains.length!==10||m.gains.some(v=>!Number.isFinite(v)||Math.abs(v)>12)){reply({ok:false,error:'Audio Lab не активен или параметры неверны'});return false;}eqGains=m.gains.slice();eqEnabled=!!m.enabled;reverb=Math.max(0,Math.min(.35,Number(m.reverb)||0));applyEQ();reply({ok:true,gains:eqGains,enabled:eqEnabled});return false;}if(m.type==='clock'){clock={...m.clock,received:performance.now()};reply({ok:true});return false;}if(m.type==='stop'){stop();reply({ok:true});return false;}if(m.type==='start'){(async()=>{try{stop();token=m.token;if(token){const ping=await fetch('http://127.0.0.1:8765/health',{headers:{'X-SoundMod-Token':token},signal:AbortSignal.timeout(3000)});if(!ping.ok)throw Error('Локальный сервер или токен недоступен');}stream=await navigator.mediaDevices.getUserMedia({audio:{mandatory:{chromeMediaSource:'tab',chromeMediaSourceId:m.streamId}},video:false});context=new AudioContext();connectLab(stream);await context.resume();telemetry=setInterval(publishLab,100);stream.getAudioTracks()[0].addEventListener('ended',()=>{stop();chrome.runtime.sendMessage({type:'sm-capture-ended'}).catch(()=>{});});loop=setInterval(record,160);reply({ok:true});}catch(e){stop();reply({ok:false,error:e.message});}})();return true;}return false;});
 
 const frequencies=[31,63,125,250,500,1000,2000,4000,8000,16000];
 function connectLab(media){

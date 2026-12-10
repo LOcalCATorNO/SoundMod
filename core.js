@@ -73,12 +73,58 @@
   function artistQuality(a,b){const x=new Set(artistNorm(a).split(' ').filter(Boolean)),y=new Set(artistNorm(b).split(' ').filter(Boolean));if(!x.size||!y.size)return 0;const same=[...y].filter(v=>x.has(v)).length;return Math.max(same/Math.max(x.size,y.size),same/y.size>=1&&y.size>=1? .92:0);}
   function matchQuality(r,t){if(!r?.trackName||!r.artistName||r.unverifiedMetadata)return 0;let best=0;for(const x of variants(t)){if(version(r.trackName)!==version(x.title))continue;const a=baseTitle(r.trackName),b=baseTitle(x.title);if(!a||!b)continue;const title=a===b?1:Math.max(similarity(a,b),editSim(a,b));const artist=artistQuality(r.artistName,x.artist);const delta=Number(r.duration)&&Number(t.duration)?Math.abs(r.duration-t.duration):Infinity;const sameDuration=delta<=5;const veryClose=delta<=2;if(title===1&&artist>=.75)best=Math.max(best,delta>12&&delta!==Infinity?.91:1);else if(title>=.88&&artist>=.75&&sameDuration&&a.length>=9)best=Math.max(best,.94);else if(title===1&&veryClose&&artist>0&&a.length>=9&&a.split(' ').length>=2)best=Math.max(best,.88);}
   return best;}
-  function choose(records,t){const valid=records.filter(looksLikeLyrics).map(r=>({r,q:matchQuality(r,t)})).filter(x=>x.q>=.88);const ambiguous=new Set(valid.filter(x=>x.q<.94&&valid.some(y=>y!==x&&y.q>=.88&&artistNorm(y.r.artistName)!==artistNorm(x.r.artistName))));for(const x of ambiguous)x.q=0;const quality=r=>r.durationMismatch?0:r.timedLines?.some(l=>l.words?.length)||parseLRC(r.syncedLyrics).some(l=>l.words?.length)?3:r.syncedLyrics||r.timedLines?.length?2:0;let pool=valid.filter(x=>x.q>=.88);const credible=pool.filter(x=>x.q>=.94&&norm(lyricText(x.r)).split(' ').length>=20);const count=x=>new Set(credible.filter(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)>=.65).map(y=>y.r.source)).size;const conflicting=credible.some(x=>credible.some(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)<.15));if(conflicting){const max=Math.max(...credible.map(count));if(max===0)return undefined;pool=credible.filter(x=>count(x)===max);}return pool.sort((a,b)=>Math.floor(b.q*10)-Math.floor(a.q*10)||quality(b.r)-quality(a.r)||b.q-a.q)[0]?.r;}
-  root.SMCore={spacedWords,clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
+  function timingQuality(r,t){
+    if(!r||r.durationMismatch)return 0;
+    const d=Number(t?.duration),rd=Number(r.duration);
+    if(d>0&&rd>0&&Math.abs(d-rd)>5)return 0;
+    const rows=r.timedLines?.length?r.timedLines:parseLRC(r.syncedLyrics);
+    if(!rows.length)return 0;
+    if(d>0&&rows.at(-1).time>d+3)return 0;
+    const good=rows.filter(l=>l.text&&Array.isArray(l.words)&&l.words.some(w=>Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start)).length;
+    return good>=Math.max(1,Math.ceil(rows.filter(l=>l.text).length*.65))?3:2;
+  }
+  function choose(records,t){const valid=records.filter(looksLikeLyrics).map(r=>({r,q:matchQuality(r,t)})).filter(x=>x.q>=.88);const ambiguous=new Set(valid.filter(x=>x.q<.94&&valid.some(y=>y!==x&&y.q>=.88&&artistNorm(y.r.artistName)!==artistNorm(x.r.artistName))));for(const x of ambiguous)x.q=0;const quality=r=>timingQuality(r,t);let pool=valid.filter(x=>x.q>=.88);const credible=pool.filter(x=>x.q>=.94&&norm(lyricText(x.r)).split(' ').length>=20);const count=x=>new Set(credible.filter(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)>=.65).map(y=>y.r.source)).size;const conflicting=credible.some(x=>credible.some(y=>y!==x&&y.r.source!==x.r.source&&textAgreement(x.r,y.r)<.15));if(conflicting){const max=Math.max(...credible.map(count));if(max===0)return undefined;pool=credible.filter(x=>count(x)===max);}const strong=pool.filter(x=>x.q>=.94);if(strong.length)pool=strong;return pool.sort((a,b)=>quality(b.r)-quality(a.r)||b.q-a.q)[0]?.r;}
+  root.SMCore={timingQuality,spacedWords,clean,norm,clock,fmt,parseLRC,activeLine,rank,variants,exactMatch,autoPick,progress,serializeLRC,matchQuality,choose,baseTitle,version,stripCredits,searchVariants,canonicalArtist,looksLikeLyrics,textAgreement,lineProgress};
 })(typeof globalThis!=='undefined'?globalThis:window);
 /* Match recognized short phrases against known lyrics, never invent a timestamp. */
 (function(a){
  function groupWords(words){const rows=[];let group=[];function flush(){if(group.length){rows.push({time:group[0].start,text:group.map(x=>x.text.trim()).join(' '),words:group.map((x,i)=>({...x,text:(i?' ':'')+x.text.trim()}))});group=[];}}for(const w of words){if(group.length&&(group.length>=7||w.start-group.at(-1).end>1))flush();group.push(w);}flush();return rows;}
  function alignPhrase(record,heard,now){if(!record||record.live)return null;const rows=record.timedLines?.length?record.timedLines:a.parseLRC(record.syncedLyrics);if(!rows.length)return null;const flat=rows.flatMap((l,i)=>a.norm(l.text).split(' ').filter(Boolean).map(text=>({text,row:i})));const hw=heard.map(w=>({...w,n:a.norm(w.text)})).filter(w=>w.n&&!w.n.includes(' '));const matches=[];for(let h=0;h+3<hw.length;h++){const seq=hw.slice(h,h+4);for(let i=0;i+3<flat.length;i++){if(!seq.every((w,j)=>w.n===flat[i+j].text))continue;const row=rows[flat[i].row];if(i>0&&flat[i-1].row===flat[i].row)continue;const d=seq[0].start-row.time;if(Math.abs(d)<20&&Math.abs(seq[0].start-now)<60)matches.push({delta:d,row:flat[i].row});}}if(!matches.length)return null;const sorted=matches.sort((x,y)=>x.delta-y.delta);const mid=sorted[Math.floor(sorted.length/2)].delta;if(sorted.some(x=>Math.abs(x.delta-mid)>2))return null;return {delta:mid};}
  a.groupWords=groupWords;a.alignPhrase=alignPhrase;
+})(globalThis.SMCore);
+
+/* Align only complete, unambiguous phrases to observed audio timestamps.
+   Missing words are never fabricated, and repeated lyrics are checked against known row times. */
+(function(a){
+ const tokens=s=>a.norm(s).split(' ').filter(Boolean);
+ function alignObserved(record,observed){
+  if(!record||!Array.isArray(observed))return [];
+  const original=record.timedLines?.length?record.timedLines:a.parseLRC(record.syncedLyrics);
+  const rows=original.length?original:String(record.plainLyrics||'').split(/\r?\n/).map(text=>({text}));
+  const heard=observed.filter(w=>typeof w.text==='string'&&Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start).sort((a,b)=>a.start-b.start);
+  const h=heard.map(w=>tokens(w.text));const out=[];
+  for(let idx=0;idx<rows.length;idx++){
+   const line=rows[idx],raw=String(line.text||'').trim();
+   if(!raw||/^\[.*\]$/.test(raw))continue;
+   const pieces=raw.match(/\S+\s*/gu)||[],wanted=pieces.map(p=>tokens(p));
+   // Avoid very short/common phrases and mismatched tokenization.
+   if(wanted.length<3||wanted.length>40||wanted.some(t=>t.length!==1))continue;
+   const hits=[];
+   for(let i=0;i+wanted.length<=heard.length;i++){
+    if(!wanted.every((v,j)=>h[i+j].length===1&&v[0]===h[i+j][0]))continue;
+    const words=heard.slice(i,i+wanted.length);
+    if(words.some((w,j)=>j&&(w.start-words[j-1].end>2||w.start<words[j-1].start)))continue;
+    if(Number.isFinite(line.time)&&Math.abs(words[0].start-line.time)>12)continue;
+    hits.push(words);
+   }
+   if(!hits.length)continue;
+   // For repeated untimed rows, each observed occurrence is emitted only once.
+   for(const hit of hits){
+    if(out.some(l=>Math.abs(l.time-hit[0].start)<.25))continue;
+    out.push({time:hit[0].start,text:raw,words:hit.map((w,j)=>({text:pieces[j].trim()+(j<pieces.length-1?' ':''),start:w.start,end:w.end})),observed:true});
+   }
+  }
+  return out.sort((x,y)=>x.time-y.time);
+ }
+ a.alignObserved=alignObserved;
 })(globalThis.SMCore);
