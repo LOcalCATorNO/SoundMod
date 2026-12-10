@@ -60,3 +60,5 @@ Cloud UI: cover, synchronized lyrics, original Liquid Glass dock and collapse. N
 
 ## 0.19 — Timing recovery
 Cloud selects word-level timing over line/plain candidates with strong identity and checks durations. Weak caches expire and search retries. Bridge 0.19 adds exact LRCLIB lookup and continuous bounded 6s local capture. Local recognition still requires user-enabled capture and the token-protected localhost Faster Whisper worker. It cannot provide future audio timestamps before listening. Observed full phrases can refine known line timing; unmatched words/lines are never assigned invented timestamps. Minimal player unchanged.
+
+0.19.3: reconcile actual offscreen stream state, reuse the existing SoundMod audio stream for recognition, release stale offscreen documents, serialize capture controls. Other extensions' captures cannot be forcibly stopped.
